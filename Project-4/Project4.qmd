@@ -1,0 +1,568 @@
+---
+title: "Project4"
+author: "Renan Charles-Pierre"
+format: html
+editor: visual
+---
+
+## Introduction:
+
+For this project I will be creating a machine learning model to determine which emails are spam and which emails are normal. To create this, I first started by using Chat Gpt to generate the code to download the data sets from the website and to extract the files (citation below). Then I created a spam and ham data set and combined them both into one data set. From there I began tidying the data to train and test my model. I combined the subject and body columns and then I split the data set into two separate ones, one for training and one for testing maintaining the proportion of spam and ham emails using the rsample package. Then I further cleaned the data by remove stop words and word stems to improve the accuracy to my learning model. Afterwards I will calculate the probabilities of each word in the data set and for my model to learn from and then test it with the test set. Afterwards I will create a matrix to compare the accuracy of my results algorithm.
+
+## Code Base
+
+```{r librararies}
+library(tidyverse)
+library(purrr)
+library(dplyr)
+library(rsample)
+library(tidytext)
+library(stringr)
+library(SnowballC)
+```
+
+```{r load-datasets}
+# Source URL
+base_url <- "https://spamassassin.apache.org/old/publiccorpus/"
+
+# Dataset file names
+ham_file <- "20030228_easy_ham.tar.bz2"
+spam_file <- "20030228_spam.tar.bz2"
+
+# Create a data directory
+dir.create("data", showWarnings = FALSE)
+
+# Download ham dataset
+download.file(
+  url = paste0(base_url, ham_file),
+  destfile = file.path("data", ham_file),
+  mode = "wb"
+)
+
+# Download spam dataset
+download.file(
+  url = paste0(base_url, spam_file),
+  destfile = file.path("data", spam_file),
+  mode = "wb"
+)
+
+# Extract the compressed files
+untar(file.path("data", ham_file), exdir = "data")
+untar(file.path("data", spam_file), exdir = "data")
+```
+
+The `echo: false` option disables the printing of code (only output is displayed)
+
+```{r retrieve-file paths}
+# Retrieve all ham files
+ham_files <- list.files(
+  path = "data/easy_ham",
+  full.names = TRUE,
+  pattern = "^[0-9]+\\."
+)
+
+# Retrieve all spam files
+spam_files <- list.files(
+  path = "data/spam",
+  full.names = TRUE,
+  pattern = "^[0-9]+\\."
+)
+
+# Inspect the results
+head(ham_files)
+head(spam_files)
+
+# Count the number of files
+length(ham_files)
+length(spam_files)
+```
+
+```{r extract-file-info}
+extract_email <- function(file_path, classification) {
+
+  # Read the individual email
+  email_lines <- readLines(
+    file_path,
+    warn = FALSE,
+    skipNul = TRUE
+  )
+
+  # Convert text into valid UTF-8
+  email_lines <- iconv(
+    email_lines,
+    from = "",
+    to = "UTF-8",
+    sub = ""
+  )
+
+  # Identify the first empty line
+  separator <- which(email_lines == "")[1]
+
+  # Separate the header and body
+  if (is.na(separator)) {
+
+    headers <- email_lines
+    body_lines <- character(0)
+
+  } else {
+
+    headers <- head(email_lines, separator - 1)
+    body_lines <- email_lines[-seq_len(separator)]
+
+  }
+
+  # Locate the subject line within the headers
+  subject_index <- grep(
+    "^Subject:",
+    headers,
+    ignore.case = TRUE
+  )
+
+  # Extract the subject
+  if (length(subject_index) > 0) {
+
+    subject <- headers[subject_index[1]]
+
+    # Remove the Subject: prefix
+    subject <- sub(
+      "^Subject:\\s*",
+      "",
+      subject,
+      ignore.case = TRUE
+    )
+
+    # Handle subject lines that span multiple lines
+    next_line <- subject_index[1] + 1
+
+    while (
+      next_line <= length(headers) &&
+      grepl("^[ \t]", headers[next_line])
+    ) {
+
+      subject <- paste(
+        subject,
+        trimws(headers[next_line])
+      )
+
+      next_line <- next_line + 1
+    }
+
+  } else {
+
+    subject <- ""
+
+  }
+
+  # Combine all message body lines
+  body <- paste(body_lines, collapse = "\n")
+
+  # Return a one-row data frame
+  tibble(
+    email_id = paste(
+      classification,
+      basename(file_path),
+      sep = "_"
+    ),
+    subject = subject,
+    body = body,
+    classification = classification
+  )
+}
+```
+
+```{r function-test}
+ham_data <- map(ham_files, extract_email, classification = "ham") |>
+  list_rbind()
+
+spam_data <- map(spam_files, extract_email, classification = "spam") |>
+  list_rbind()
+
+emails <- bind_rows(
+  ham_data,
+  spam_data
+)
+
+# Convert classification into a categorical variable
+emails <- emails %>%
+  mutate(
+    classification = factor(
+      classification,
+      levels = c("spam", "ham")
+    )
+  )
+
+# Inspect combined dataset
+glimpse(emails)
+
+dim(emails)
+
+head(emails)
+```
+
+```{r data-check}
+emails %>%
+  count(classification) %>%
+  mutate(
+    percentage = round(n / sum(n) * 100, 2)
+  )
+
+colSums(is.na(emails))
+
+sum(duplicated(emails$email_id))
+
+emails %>%
+  count(subject, body, sort = TRUE) %>%
+  filter(n > 1)
+```
+
+```{r combined text}
+emails <- emails %>%
+  mutate(
+    text = str_squish(
+      paste(subject, body)
+    )
+  )
+
+glimpse(emails)
+
+emails <- emails %>%
+  filter(
+    !is.na(text),
+    text != ""
+  )
+
+conflicting_emails <- emails %>%
+  group_by(text) %>%
+  summarise(
+    number_of_classes = n_distinct(classification),
+    .groups = "drop"
+  ) %>%
+  filter(number_of_classes > 1)
+
+nrow(conflicting_emails)
+```
+
+```{r creating-training-test-data}
+set.seed(120526)
+split <- initial_split(emails, prop=0.8, strata = classification)
+
+train_emails <- training(split)
+test_emails <- testing(split)
+
+#Renoving body and subject columns
+train_emails$subject <- NULL
+train_emails$body <- NULL
+
+test_emails$subject <- NULL
+test_emails$body <- NULL
+
+#Testing proportion
+prop.table(table(train_emails$classification))
+prop.table(table(test_emails$classification))
+
+#Separating Classification Data
+train_classifications <- select(train_emails, email_id, classification)
+
+test_classifications <- select(test_emails, email_id, classification)
+test_emails$classification <- NULL
+
+#Prior Probabilities
+prob_spam <- sum(test_emails$classification == "spam") / nrow(train_emails)
+prob_spam
+
+prob_ham <- sum(test_emails$classification == "ham") / nrow(train_emails)
+prob_ham
+
+
+```
+
+```{r naive-bayes}
+
+# P(Word | Normal_Email) = # of Occurances / total # of words in the algorithm
+
+#Tokenize
+
+```
+
+```{r clean-text}
+clean_text <- function(text) {
+
+  text %>%
+
+    # Convert to lowercase
+    str_to_lower() %>%
+
+    # Remove URLs
+    str_replace_all("https?://\\S+|www\\.\\S+", " ") %>%
+
+    # Remove email addresses
+    str_replace_all("\\S+@\\S+", " ") %>%
+
+    # Remove HTML tags
+    str_replace_all("<[^>]+>", " ") %>%
+
+    # Remove numbers
+    str_replace_all("[0-9]+", " ") %>%
+
+    # Remove punctuation
+    str_replace_all("[[:punct:]]", " ") %>%
+
+    # Remove unnecessary whitespace
+    str_squish()
+}
+
+train_cleaned <- train_emails %>%
+  mutate(cleaned_text = clean_text(text))
+
+test_cleaned <- test_emails %>%
+  mutate(cleaned_text = clean_text(text))
+
+
+#Tokenized training data set
+train_tokens <- train_cleaned %>% 
+  select(email_id, classification, cleaned_text) %>%
+  unnest_tokens(
+    output = word, 
+    input = cleaned_text
+  )
+
+#Removing stop words
+train_tokens <- train_tokens %>%
+  anti_join(stop_words, by="word")
+
+#Removing word stems
+train_tokens <- train_tokens %>%
+  mutate(word = wordStem(word, language = "english"))
+
+#Tokenized testing data set
+test_tokens <- test_cleaned %>% 
+  select(email_id, cleaned_text) %>%
+  unnest_tokens(
+    output = word, 
+    input = cleaned_text
+  )
+
+#Removing stop words
+test_tokens <- test_tokens %>%
+  anti_join(stop_words, by="word")
+
+#Removing word stems
+test_tokens <- test_tokens %>%
+  mutate(word = wordStem(word, language = "english"))
+```
+
+```{r word-freq-table}
+word_freq <- train_tokens %>% 
+  select(word, classification)%>%
+  count(classification, word, name= "frequency") %>%
+  arrange(classification, word)
+
+word_freq <- word_freq %>%
+  ungroup() %>%
+  complete(
+    word,
+    classification,
+    fill = list(frequency = 0)
+  )
+
+spam_unique <- word_freq %>%
+  filter(classification == "spam") %>%
+  summarise(total = sum(frequency)) %>%
+  pull(total)
+
+spam_unique
+
+ham_unique <- word_freq %>%
+  filter(classification == "ham") %>%
+  summarise(total = sum(frequency)) %>% 
+  pull(total)
+
+ham_unique
+
+word_freq <- word_freq %>% 
+  mutate(                                       
+  total_words = if_else(classification=="spam", spam_unique, ham_unique)
+  )
+
+shared_vocab <- n_distinct(word_freq$word)
+shared_vocab
+
+word_freq <- word_freq %>% 
+  mutate(
+    shared_vocab = shared_vocab,
+    smoothed_frequency = frequency + 1,
+    adjusted_total = total_words + shared_vocab,
+    conditional_probability = smoothed_frequency / adjusted_total,
+    log_probability = log(conditional_probability)
+  )
+```
+
+```{r laplace-tests}
+ham_prob_sum <- word_freq %>%
+  filter(classification == "ham") %>%
+  summarise(total = sum(conditional_probability, na.rm = TRUE))
+
+ham_prob_sum
+
+spam_prob_sum <- word_freq %>%
+  filter(classification == "spam") %>%
+  summarise(total = sum(conditional_probability, na.rm = TRUE))
+
+spam_prob_sum
+
+#Both sum to 1
+```
+
+```{r model-prediction}
+prior_prob <- train_tokens %>%
+  distinct(email_id, classification) %>%
+  count(classification) %>%
+  mutate(
+    prior_probability = n / sum(n),
+    log_prior = log(prior_probability)
+  )
+
+prior_prob
+
+testing_actual <- test_classifications %>%
+  select(email_id, classification) %>%
+  distinct() %>%
+  rename(actual_classification = classification)
+
+testing_prob <- test_tokens %>% 
+  inner_join(
+    word_freq %>%
+      select(word, classification, log_probability),
+    by = "word",
+    relationship = "many-to-many"
+  )
+
+testing_scores <- testing_prob %>%
+  group_by(email_id, classification) %>%
+  summarise(
+    total_log_probability = sum(log_probability),
+    .groups = "drop"
+  )
+
+testing_scores <- test_classifications %>%
+  select(email_id) %>%
+  crossing(classification = c("spam", "ham")) %>%
+  left_join(
+    testing_scores,
+    by = c("email_id", "classification")
+  ) %>%
+  mutate(
+    total_log_probability = replace_na(
+      total_log_probability, 0
+    )
+  ) %>%
+  left_join(
+    prior_prob %>%
+      select(classification, log_prior),
+    by = "classification"
+  ) %>%
+  mutate(
+    final_score = total_log_probability + log_prior
+  )
+
+testing_predictions <- testing_scores %>%
+  group_by(email_id) %>%
+  slice_max(
+    order_by = final_score,
+    n = 1,
+    with_ties = FALSE
+  ) %>%
+  ungroup() %>%
+  select(email_id, classification, final_score) %>%
+  rename(predicted_classification = classification)
+
+testing_results <- testing_predictions %>%
+  left_join(testing_actual, by = "email_id") %>%
+  mutate(
+    correct_prediction =
+      predicted_classification == actual_classification
+  )
+
+testing_accuracy <- testing_results %>%
+  summarise(
+    total_emails = n(),
+    correct_predictions = sum(correct_prediction),
+    incorrect_predictions = sum(!correct_prediction),
+    accuracy = mean(correct_prediction),
+    accuracy_percentage = accuracy * 100
+  )
+
+testing_accuracy
+
+
+
+```
+
+```{r confusion-matrix}
+
+confusion_matrix <- table(
+  Actual = testing_results$actual_classification,
+  Predicted = testing_results$predicted_classification
+)
+
+confusion_matrix
+
+```
+
+```{r }
+identical(
+  train_tokens %>% select(email_id, word),
+  test_tokens %>% select(email_id, word)
+)
+```
+
+```{r performance-metrics}
+TP <- confusion_matrix["spam", "spam"]
+TP
+
+TN <- confusion_matrix["ham", "ham"]
+TN
+
+FP <- confusion_matrix["ham", "spam"]
+FP
+
+FN <- confusion_matrix["spam", "ham"]
+FN
+
+accuracy <- (TP + TN) / (TP + TN + FP + FN)
+accuracy
+
+precision <- TP / (TP + FP)
+precision
+
+recall <- TP / (TP + FN)
+recall
+
+specificity <- TN / (TN + FP)
+specificity
+
+f1_score <- 2 * (precision * recall) /
+  (precision + recall)
+
+f1_score
+```
+
+# Conclusion
+
+## Conclusion
+
+The purpose of this project was to build a Naive Bayes classifier that could successfully distinguish between spam and non-spam (ham) emails. To accomplish this, I split the original dataset into an 80% training dataset and a 20% testing dataset. I then cleaned and tokenized the data, removed stop words, applied word stemming, and calculated the prior and conditional probabilities. I also applied Laplace smoothing to account for words that appeared in one classification but not the other and used log probabilities to prevent numerical underflow when calculating the final scores.
+
+Based on my results, the model was able to correctly classify 559 out of the 600 emails in the testing dataset, resulting in an overall accuracy of approximately 93.17%. What I found particularly interesting was that the model was able to correctly classify all 500 ham emails without misclassifying a single one as spam. This resulted in both a precision and specificity of 100%. However, out of the 100 spam emails in the testing dataset, the model was only able to correctly identify 59, resulting in a recall of 59% and an F1 score of approximately 74.21%.
+
+Although the model had a relatively high accuracy, I do not think accuracy alone is enough to determine how effective the model is. Since approximately 83.33% of the emails in the dataset were ham, a model that classified every email as ham would still have an accuracy of 83.33%. This highlights the importance of using other performance metrics, especially when working with an imbalanced dataset.
+
+One possible reason why the model was better at identifying ham emails than spam emails is the difference in the number of emails used to train each classification. The training dataset consisted of 2,000 ham emails and only 400 spam emails. This resulted in a higher prior probability for ham, which may have contributed to the model being more inclined to classify an email as ham.
+
+If I were to further expand on this project, I would be interested in seeing whether balancing the training dataset would improve the model's ability to identify spam emails. I would also be interested in exploring whether adjusting the classification threshold or changing some of the text preprocessing techniques would improve the recall without significantly reducing the precision.
+
+Overall, I think the model performed fairly well, especially in its ability to avoid incorrectly classifying legitimate emails as spam. However, there is still room for improvement given that 41% of the spam emails went undetected. This project helped me better understand how the Naive Bayes algorithm works, how probabilities can be used to classify text, and why it is important to consider multiple performance metrics when evaluating a classification model.
+
+### Citation
+
+OpenAI. (2026). *ChatGPT* (GPT-6.2) \[Large language model\]. [https://chatgpt.com/](https://chatgpt.com/?utm_source=chatgpt.com)
