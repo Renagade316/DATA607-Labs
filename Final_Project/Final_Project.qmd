@@ -7,7 +7,7 @@ editor: visual
 
 ## Introduction:
 
-While the NBA is a team sport, oftentimes a large proportion of discussion among fans and the media are based around a small number of players. Many times as fans, we debate about which team is gonna win the championship, who is the best player in the world and which young players are going to take over the league. While incredibly nuanced, these topics often revolve around which player's individual contribution to the teams effort produce the best chance of winning. But with different aspects of the game, and players playing different positions and different eras with different rules across the NBA's nearly 80 year history, a players value can be difficult to determine. As fans the most basic statistics we go to, when understanding a player's impact are points, rebounds, assists, steals and blocks. These are the foundation of offensive and defensive impact. These stats by themselves can lack much context and do not tell the full story of a player's impact I do believe it can be a good place to start. I've often asked what specific thing that a player does contributes the most to their team's success? The scope of this problem is quite large, so I would like to make it more specific but still keep the essence of the question. I ask which box score statistic (points, rebounds, assists, steals and blocks) that was recorded by a Final's MVP contribute most to his team's success that season.
+While the NBA is a team sport, oftentimes a large proportion of discussion among fans and the media are based around a small number of players. Many times as fans, we debate about which team is gonna win the championship, who is the best player in the world and which young players are going to take over the league. While incredibly nuanced, these topics often revolve around which player's individual contribution to the team produce the best chance of winning. However, with different aspects of the game like players playing different positions across different eras and various rule changes throughout the NBA's nearly 80 year history, can make a players value can be difficult to determine. When understanding a player's impact many use a player's points, rebounds, assists, steals and blocks. These are the foundational tools to interpreting offensive and defensive impact. While stats by themselves can lack context and do not tell the full story of a player's impact, I do believe it can be a good place to start. I've often asked what part of a player's skillset contributes the most to winning basketball games? The scope of this problem is quite large, so I would like to make it more specific but still keep the essence of the question. I ask which box score statistic namely, points, rebounds, assists, steals and blocks that were recorded by Final's MVP, Shai Gilgeous-Alexander contribute most to his team's The Oklahoma City Thunder's 2025 championship playoff run?
 
 ### Data Sources:
 
@@ -15,9 +15,11 @@ The data used in this project was obtained from Basketball Reference, an online 
 
 ### Scope and Constraints 
 
-To clarify the rationale behind my research question I further explain the scope and constraints of the project. Due to time constraints, I will focus my time looking at around 5 different NBA playoff seasons. I chose the playoffs rather than the regular season, because these games matter most as 4 losses in one round means eliminations and theoretically these should be the best offensive and defensive teams in the league. Optimal production against these best teams should fair well with that player. While Ideally, I would like to look at every single player's contribution to even define which player brought the most value, I found it would be more productive to focus on Final's MVP's initially, as this should be the the player who brought the most value throughout the playoffs. It is worth noting that the Finals MVP is voted on by the media, so there can be room for bias within voting.
+While I initally intended to research multiple championship seasons, due to time constraints, I will focus my time primary on 2025 Oklahoma City Thunder. I chose the playoffs as opposed to the regular season, because these games matter most as the goal of every season is to win the NBA Championship, which requires winning every playoff series that year. Also four losses in one round will lead to eliminations and theoretically the teams that make the playoff should be the best offensive and defensive teams in the league. This makes the players positive contributions against these teams more valuable because it's consistently against the best teams in the league that year who have time to prepare, study film and make adjustments throughout the series. While Ideally, I would like to look at every single player's contribution to even define which player brought the most value, I found it would be more productive to focus on Final's MVP's initially, as this should be the the player who brought the most value throughout the playoffs. It is worth noting that the Finals MVP is voted on by the media, so there can be room for bias within voting. Other potential for misleading results can be that box score statistics lack context. For example, we cannot tell how the defense was gaurding a player based solely on how many points they scored. Defensive statistics miss the full picture of a players contribution to team defense as well. Things like rotations, help defense, shading and double teams can result in positive defensive possessions, but may not result in steals or blocsk. The value of each recorded stat may have their value determined on a possession by possession basis. The value of a game tying/winning shot at the end of the 4th quarter would be more valuable
 
 ### Methodology:
+
+To answer this research question I plan on referencing the data imported from Basketball Reference and doing any cleaning and tidying that may be necessary. I will perform exploratory analysis to determine if there are any potential relationships between each statistic and winning. Afterwards I will perform a logistical regression, first on each statistic individually to find any evidence of a relationship, then I will perform a multiple regression to look for a relationship when all other statistics are held constant. Since points, assists, rebounds, steals and blocks are acquired at far different rates I will run a standardized logistical regression to account for an increase in relative standard deviation rather than an increase in one unit. Then I will compare the results of each and whichever statistics leads to the largest change in odds, will be the statistic most valuable to the Thunder's success.
 
 # Code Base:
 
@@ -28,6 +30,8 @@ library(tidyr)
 library(dplyr)
 library(stringr)
 library(tidyverse)
+library(lme4)
+library(broom)
 ```
 
 ### Data Cleaning:
@@ -142,6 +146,10 @@ ggplot(sga_championship_long, aes(
 
 Here the box-plots suggest that there is a potential positive relationship between scoring, assists, rebounds, steals and blocks. Points, assists and steals at the higher end are associated with winning, while blocks may have a weak relationship or no relationship at all. The histograms for points and assists support this notion, because both distributions are left-skewed considering names.
 
+### Logistic Regression
+
+**Simple Regression:**
+
 ```{r simple-log-regression}
 #Logistic Regression on each individual box score statistic
 
@@ -169,6 +177,8 @@ m_blk <- glm( win_binary ~ BLK, data = sga_championship, family = binomial(link 
 
 The logistic regressions of each individual statistic further supported my exploratory analysis. Points, assists, blocks and steals all had positive coefficients, rebounds was the only one with a negative coefficients. Blocks had the smallest coefficient. It is also worth noting that steals had the largest coefficient but also had the second largest standard error. Points had a positive coefficient with the smallest standard error. With all P-values being higher than 0.05 for each statistic, they would all be considered statistically significant.
 
+**Multiple Regression:**
+
 ```{r SGA-Analysis}
 
 #SGA's Regular Season Averages
@@ -192,13 +202,143 @@ model_full <- glm(
 )
 
 summary(model_full)
+
+#Odds-Ratio
+exp(coef(model_full))
 (exp(coef(model_full)) -1) * 100
+```
+
+**Standardized Regression:**
+
+```{r standardized-regression}
+m_standardized <- glm(
+  win_binary ~ scale(PTS) + scale(TRB) + scale(AST) + scale(STL) + scale(BLK),
+  data = sga_championship,
+  family = binomial
+)
+
+summary(m_standardized)
+
+#Odds-Ratio
+exp(coef(m_standardized))
+(exp(coef(m_standardized)) -1) * 100
+```
+
+```{r confidence-intervals}
+set.seed(20010101)
+exp(confint.default(m_standardized))
+```
+
+**Important:** It is worth noting, that Gilgeous-Alexander played only 23 playoffs games enroute to winning the championship with the Thunder this particular season. So the results of the regression may point in the right direction in terms of positive/negative relationships but may not be accurate to the degree of strength of the relationship. \
+\
+The results of the multiple regression are comparable to the simple regression of each statistic. The same can be said when standardizing each statistic by an increase in a standard deviation, rather than one unit increase. Interestingly enough assists becomes the clear leader in terms of increasing the odds of each. With an estimated 604.59% percent odds increase (of one standard deviation) which would equate roughly to a 37.57% change in the probability of winning. Steals is a close second with and increase in probability by about 36.29% with blocks falling at 16.53% and points at 2.66% respectively. Rebounds remained a clear negative decreasing the probability of winning by percentage 32.08 points.
+
+### Visualization of Results:
+
+```{r regression-results}
+
+regression_results <- tidy(m_standardized) %>%
+  filter(term != "(Intercept)") %>%
+  mutate(
+    odds_ratio = exp(estimate),
+    percentage_change = (odds_ratio - 1) * 100,
+    lower_ci = exp(estimate - 1.96 * std.error),
+    upper_ci = exp(estimate + 1.96 * std.error),
+    statistic = recode(
+      term,
+      "scale(PTS)" = "Points",
+      "scale(TRB)" = "Rebounds",
+      "scale(AST)" = "Assists",
+      "scale(STL)" = "Steals",
+      "scale(BLK)" = "Blocks"
+    )
+  )
+
+ggplot(regression_results, aes(
+  x = reorder(statistic, percentage_change),
+  y = percentage_change,
+  fill = percentage_change > 0
+)) +
+  geom_col(width = 0.7) +
+  geom_hline(yintercept = 0, color = "black") +
+  geom_text(
+    aes(
+      label = paste0(round(percentage_change, 2), "%"),
+      hjust = ifelse(percentage_change > 0, -0.1, 1.1)
+    ),
+    size = 3.5
+  ) +
+  coord_flip() +
+  scale_fill_manual(
+    values = c("TRUE" = "steelblue", "FALSE" = "coral"),
+    breaks = c("TRUE", "FALSE"),
+    labels = c("Positive Association", "Negative Association")
+  ) +
+  scale_y_continuous(
+    labels = function(x) paste0(x, "%"),
+    expand = expansion(mult = c(0.20, 0.20))
+  ) +
+  labs(
+    title = "SGA: Estimated Change in Odds of Winning",
+    subtitle = "Standardized Multiple Logistic Regression",
+    x = "Box Score Statistic",
+    y = "Percentage Change in Odds of Winning",
+    fill = "Direction of Association",
+    caption = "Estimates represent a one-standard-deviation increase in each statistic."
+  ) +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+```
+
+```{r standardized-odds-ratio-box-plot}
+ggplot(regression_results, aes(
+  x = reorder(statistic, odds_ratio),
+  y = odds_ratio
+)) +
+  geom_point(
+    size = 3,
+    color = "steelblue"
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = lower_ci,
+      ymax = upper_ci
+    ),
+    width = 0.2,
+    color = "steelblue"
+  ) +
+  geom_hline(
+    yintercept = 1,
+    linetype = "dashed",
+    color = "red"
+  ) +
+  coord_flip() +
+  scale_y_log10() +
+  labs(
+    title = "SGA: Standardized Odds Ratios",
+    subtitle = "Multiple Logistic Regression with 95% Confidence Intervals",
+    x = "Box Score Statistic",
+    y = "Odds Ratio (Log Scale)",
+    caption = "The dashed red line represents an odds ratio of 1 (no association)."
+  ) +
+  theme_minimal()
 ```
 
 ### Conclusion:
 
+In conclusion, the results of my project seem to suggest that there is a mathematical correlation between Shai getting assists and the Thunder's chance of winning a playoff game. I find these results interesting because Shai is often considered on of, if not the best scorers in the NBA, so I hypothesized that his scoring would be the most valuable to the their success. However, there can be many reasons for points scored having the smallest change in percentage odds while assists and steals had much larger odds. For one, since points are scored at a larger margin compared to steals and assists, I wonder if that would account for their little change in the probability of winning, despite their inherent value. It is also worth noting that points scored had both the largest p-value and the smallest standard error, suggesting that points value may be more accurate compared to steals and assists. Also with assists directly relating to other teammates scoring, it would also make sense that every assist would increase the odds of winning because it means the team is hitting shots, more than one player's scoring. Steals value could also potentially be explained, by increasing the number of offensive possessions the Thunder have to score, while simultaneously stopping their opponents offensive possession would result in higher chances of winning the game. What surprised me the most was the negative relationship between rebounding and winning the game. My only potential reasoning could be with Shai having taller teammates like Chet Holmgren and Isaiah Hartenstein on the team, their rebounds may be more valubale than his. But ultimately, there would is much context that would be needed to determine how Shai's accumulation of stats contributes to winning.\
+\
+
+## Future Research
+
+If I would want to continue my research, I would initially compare Shai's results to those of his teammates as well. This may help to determine for example why his rebounding may hurt the team, because other player's rebounds may be more beneficial. This paired with rewatchinig the playoff run would help to add much needed context to the results. For example, maybe another players rebounds likely result in put backs and close defensive possessions, where Shai is likely to turn the ball over when he rebounds the basketball.
+
+Another option to increase the sample size of the results is to include regular season and all playoff wins as a whole. I opted to select the season where they acocmplished the main goal of a championship, but Shai's regular season and playoff wins for all other seasons, could help us better determine his value across different teams, teammates and opponents. This may also reduce the likelihood of variants and more accurate regressions. Another option would have been to use a player that has multiple championship winning seasons. Players like Bill Russell and Michael Jordan who both have won eleven and six championships respectively, could have a much larger sample size of winning seasons to determine their value more accurately, although it is worth noting that Russell may not have many of his game logs publicly available due to poor record keeping at the time. Another player that would have been viable considering playoff and regular season success would have been Lebron James. Lebron has an over 20 year career and the most playoff games in NBA history. (Basketball Reference, n.d.). So he would have been a great candidate for statistical analysis.
+
 ## Citations: 
 
 Basketball Reference. (n.d.). *Shai Gilgeous-Alexander playoffs game log*. Retrieved December 13, 2026, from <https://www.basketball-reference.com/players/g/gilgesh01/gamelog-playoffs/>
+
+Basketball Reference. (n.d.). *NBA & ABA career playoff leaders and records for games*. Retrieved December 13, 2026, from [https://www.basketball-reference.com/leaders/g_career_p.html](https://www.basketball-reference.com/leaders/g_career_p.html?utm_source=chatgpt.com)
 
 OpenAI. (2026). *ChatGPT* (GPT-6.2) \[Large language model\]. [https://chatgpt.com/](https://chatgpt.com/?utm_source=chatgpt.com)
