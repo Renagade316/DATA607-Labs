@@ -1,0 +1,85 @@
+---
+title: "Final Project"
+author: "Renan Charles-Pierre"
+format: html
+editor: visual
+---
+
+## Introduction:
+
+While the NBA is a team sport, oftentimes a large proportion of discussion among fans and the media are based around a small number of players. Many times as fans, we debate about which team is gonna win the championship, who is the best player in the world and which young players are going to take over the league. While incredibly nuanced, these topics often revolve around which player's individual contribution to the teams effort produce the best chance of winning. But with different aspects of the game, and players playing different positions and different eras with different rules across the NBA's nearly 80 year history, a players value can be difficult to determine. As fans the most basic statistics we go to, when understanding a player's impact are points, rebounds, assists, steals and blocks. These are the foundation of offensive and defensive impact. These stats by themselves can lack much context and do not tell the full story of a player's impact I do believe it can be a good place to start. I've often asked what specific thing that a player does contributes the most to their team's success? The scope of this problem is quite large, so I would like to make it more specific but still keep the essence of the question. I ask which box score statistic (points, rebounds, assists, steals and blocks) that was recorded by a Final's MVP contribute most to his team's success that season.
+
+### Scope and Constraints 
+
+To clarify the rationale behind my research question I further explain the scope and constraints of the project. Due to time constraints, I will focus my time looking at around 5 different NBA playoff seasons. I chose the playoffs rather than the regular season, because these games matter most as 4 losses in one round means eliminations and theoretically these should be the best offensive and defensive teams in the league. Optimal production against these best teams should fair well with that player. While Ideally, I would like to look at every single player's contribution to even define which player brought the most value, I found it would be more productive to focus on Final's MVP's initially, as this should be the the player who brought the most value throughout the playoffs. It is worth noting that the Finals MVP is voted on by the media, so there can be room for bias within voting.
+
+### Methodology:
+
+## Code Base:
+
+```{r libraries}
+library(tidyr)
+library(dplyr)
+library(stringr)
+```
+
+```{r create-data-set}
+sga_playoffs <- .SGA.Playoff.Data...sportsref_download
+
+#Removes unnecessary Columns
+sga_playoffs$X <- NULL
+sga_playoffs$GS <- NULL
+sga_playoffs$Rk <- NULL
+
+
+#Removes Blank Rows
+sga_playoffs <- sga_playoffs[-18, ]
+sga_playoffs <- sga_playoffs[-28, ]
+sga_playoffs <- sga_playoffs[-35, ]
+sga_playoffs <- sga_playoffs[-40, ]
+sga_playoffs <- sga_playoffs[-51, ]
+sga_playoffs <- sga_playoffs[-55, ]
+
+rownames(sga_playoffs) <- NULL
+
+
+sga_playoffs <- sga_playoffs %>% rename(
+  FG_Perc = FG.,
+  FG3_Perc = X3P.,
+  FG3A = X3PA,
+  FG2M = X2P.,
+  FG2A = X2PA,
+  FG3M = X3P,
+  eFG = eFG.,
+  Plus_Minus = X...,
+  FT_Perc = FT.
+)
+
+#Splits the Result Column into W/L, Score, and Opponents Score
+sga_playoffs <- sga_playoffs %>% separate_wider_regex(
+  col = Result,
+  patterns = c(Win = "[^,-]+", ", ", Score = "[^,-]+", "-", Opp_Score = ".+")
+)
+
+#str_remove_all(sga_playoffs$Opp_Score, " \\(OT\\)")
+#str_remove_all(sga_playoffs$Opp_Score, " \\(2OT\\)")
+#sga_playoffs$Score <- as.numeric(sga_playoffs$Score)
+#sga_playoffs$Opp_Score <- as.numeric(sga_playoffs$Opp_Score)
+
+
+sga_playoffs <- sga_playoffs %>% mutate(
+  FT_Perc = round(if_else(FTA==0, 0, FT/FTA ), 2),
+  FG3_Perc = round(if_else(FG3M==0, 0, FG3M/FG3A ), 2),
+  Diff = Score - Opp_Score
+)
+
+sga_playoffs$GmSc <- as.numeric(sga_playoffs$GmSc)
+
+#Isolating Championship Playoffs
+sga_playoffs <- sga_playoffs[24:46, ]
+
+sga_championship <- sga_playoffs %>% 
+  select(Date, Team, Opp, Win, Score, Opp_Score, Diff, PTS, TRB, AST, STL, BLK)
+
+
+```
