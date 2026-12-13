@@ -9,19 +9,28 @@ editor: visual
 
 While the NBA is a team sport, oftentimes a large proportion of discussion among fans and the media are based around a small number of players. Many times as fans, we debate about which team is gonna win the championship, who is the best player in the world and which young players are going to take over the league. While incredibly nuanced, these topics often revolve around which player's individual contribution to the teams effort produce the best chance of winning. But with different aspects of the game, and players playing different positions and different eras with different rules across the NBA's nearly 80 year history, a players value can be difficult to determine. As fans the most basic statistics we go to, when understanding a player's impact are points, rebounds, assists, steals and blocks. These are the foundation of offensive and defensive impact. These stats by themselves can lack much context and do not tell the full story of a player's impact I do believe it can be a good place to start. I've often asked what specific thing that a player does contributes the most to their team's success? The scope of this problem is quite large, so I would like to make it more specific but still keep the essence of the question. I ask which box score statistic (points, rebounds, assists, steals and blocks) that was recorded by a Final's MVP contribute most to his team's success that season.
 
+### Data Sources:
+
+The data used in this project was obtained from Basketball Reference, an online database containing historical and current NBA statistics. Individual player playoff game logs were collected to obtain game-level box score statistics, including points, total rebounds, assists, steals, blocks, minutes played, and game outcomes (Basketball Reference, n.d.).
+
 ### Scope and Constraints 
 
 To clarify the rationale behind my research question I further explain the scope and constraints of the project. Due to time constraints, I will focus my time looking at around 5 different NBA playoff seasons. I chose the playoffs rather than the regular season, because these games matter most as 4 losses in one round means eliminations and theoretically these should be the best offensive and defensive teams in the league. Optimal production against these best teams should fair well with that player. While Ideally, I would like to look at every single player's contribution to even define which player brought the most value, I found it would be more productive to focus on Final's MVP's initially, as this should be the the player who brought the most value throughout the playoffs. It is worth noting that the Finals MVP is voted on by the media, so there can be room for bias within voting.
 
 ### Methodology:
 
-## Code Base:
+# Code Base:
+
+### Loading Libraries:
 
 ```{r libraries}
 library(tidyr)
 library(dplyr)
 library(stringr)
+library(tidyverse)
 ```
+
+### Data Cleaning:
 
 ```{r create-data-set}
 sga_playoffs <- .SGA.Playoff.Data...sportsref_download
@@ -61,7 +70,7 @@ sga_playoffs <- sga_playoffs %>% separate_wider_regex(
   patterns = c(Win = "[^,-]+", ", ", Score = "[^,-]+", "-", Opp_Score = ".+")
 )
 
-#str_remove_all(sga_playoffs$Opp_Score, " \\(OT\\)")
+#
 #str_remove_all(sga_playoffs$Opp_Score, " \\(2OT\\)")
 #sga_playoffs$Score <- as.numeric(sga_playoffs$Score)
 #sga_playoffs$Opp_Score <- as.numeric(sga_playoffs$Opp_Score)
@@ -69,8 +78,8 @@ sga_playoffs <- sga_playoffs %>% separate_wider_regex(
 
 sga_playoffs <- sga_playoffs %>% mutate(
   FT_Perc = round(if_else(FTA==0, 0, FT/FTA ), 2),
-  FG3_Perc = round(if_else(FG3M==0, 0, FG3M/FG3A ), 2),
-  Diff = Score - Opp_Score
+  FG3_Perc = round(if_else(FG3M==0, 0, FG3M/FG3A ), 2) #,
+  #Diff = Score - Opp_Score
 )
 
 sga_playoffs$GmSc <- as.numeric(sga_playoffs$GmSc)
@@ -79,7 +88,117 @@ sga_playoffs$GmSc <- as.numeric(sga_playoffs$GmSc)
 sga_playoffs <- sga_playoffs[24:46, ]
 
 sga_championship <- sga_playoffs %>% 
-  select(Date, Team, Opp, Win, Score, Opp_Score, Diff, PTS, TRB, AST, STL, BLK)
+  select(Date, Team, Opp, Win, Score, Opp_Score, PTS, TRB, AST, STL, BLK)
 
+str_remove(sga_championship$Opp_Score, " \\(OT\\)")
+```
+
+### Exploratory Analysis:
+
+```{r exploratory-analysis}
+sga_championship_long <- sga_championship %>%
+  pivot_longer(
+    cols = c(PTS, AST, TRB, STL, BLK),
+    names_to = "statistic",
+    values_to = "value"
+  )
+
+ggplot(sga_championship_long, aes(x = value, fill = factor(Win))) +
+  geom_histogram(
+    aes(y = after_stat(density)),
+    position = "identity",
+    alpha = 0.5,
+    binwidth = 5
+  ) + facet_wrap(~ statistic, scales = "free", ncol=3) + 
+  scale_fill_manual(
+    values = c("0"="coral", "1"="steelblue"),
+    breaks = c("1", "0"),
+  ) +
+  labs(
+    title = "Distribution of Shai Gilgeous-Alexander by Box Score Statistics",
+    subtitle = "Comparison of statical performance in wins and losses",
+    x = "Statistical Performance",
+    y = "Density",
+    fill = "Game Outcome"
+  ) +
+  theme_minimal() + theme(legend.position = "bottom")
+
+
+ggplot(sga_championship_long, aes(
+  x = factor(Win),
+  y = value,
+  fill = factor(Win)
+)) +
+  geom_boxplot() +
+  facet_wrap(~ statistic, scales = "free_y") +
+  labs(
+    title = "Shai Gilgeous-Alexander Performance in Wins and Losses",
+    x = "Game Outcome",
+    y = "Statistical Performance",
+    fill = "Game Outcome"
+  ) +
+  theme_minimal()
+```
+
+Here the box-plots suggest that there is a potential positive relationship between scoring, assists, rebounds, steals and blocks. Points, assists and steals at the higher end are associated with winning, while blocks may have a weak relationship or no relationship at all. The histograms for points and assists support this notion, because both distributions are left-skewed considering names.
+
+```{r simple-log-regression}
+#Logistic Regression on each individual box score statistic
+
+ m_pts <- glm( win_binary ~ PTS, data = sga_championship, family = binomial(link = "logit") )
+
+#summary(m_pts)
+
+m_trb <- glm( win_binary ~ TRB, data = sga_championship, family = binomial(link = "logit") )
+
+#summary(m_trb)
+
+m_ast <- glm( win_binary ~ AST, data = sga_championship, family = binomial(link = "logit") )
+
+#summary(m_ast)
+
+m_stl <- glm( win_binary ~ STL, data = sga_championship, family = binomial(link = "logit") )
+
+#summary(m_stl)
+
+m_blk <- glm( win_binary ~ BLK, data = sga_championship, family = binomial(link = "logit") )
+
+#summary(m_blk) 
 
 ```
+
+The logistic regressions of each individual statistic further supported my exploratory analysis. Points, assists, blocks and steals all had positive coefficients, rebounds was the only one with a negative coefficients. Blocks had the smallest coefficient. It is also worth noting that steals had the largest coefficient but also had the second largest standard error. Points had a positive coefficient with the smallest standard error. With all P-values being higher than 0.05 for each statistic, they would all be considered statistically significant.
+
+```{r SGA-Analysis}
+
+#SGA's Regular Season Averages
+sga_season_avg <- data.frame(
+  PTS = c(32.7),
+  TRB = c(5.0),
+  AST = c(6.4),
+  STL = c(1.7),
+  BLK = c(1.0)
+)
+
+sga_championship <- sga_championship %>% mutate(
+  win_binary = if_else(Win == "W", 1, 0)
+)
+
+#Logistic Model
+model_full <- glm(
+  win_binary ~ PTS + TRB + AST + STL + BLK,
+  data = sga_championship,
+  family = binomial
+)
+
+summary(model_full)
+(exp(coef(model_full)) -1) * 100
+```
+
+### Conclusion:
+
+## Citations: 
+
+Basketball Reference. (n.d.). *Shai Gilgeous-Alexander playoffs game log*. Retrieved December 13, 2026, from <https://www.basketball-reference.com/players/g/gilgesh01/gamelog-playoffs/>
+
+OpenAI. (2026). *ChatGPT* (GPT-6.2) \[Large language model\]. [https://chatgpt.com/](https://chatgpt.com/?utm_source=chatgpt.com)
